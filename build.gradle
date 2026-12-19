@@ -32,6 +32,7 @@ repositories {
             includeGroup("com.terraformersmc")
         }
     }
+    mavenCentral()
 }
 
 def devModsCache = file("dev-mods")
@@ -95,45 +96,103 @@ dependencies {
     modCompileOnly "com.terraformersmc:modmenu:11.0.3"
 
     // Test-only runtime mods for `gradlew runClient`; they never reach the
-    // published jar.
+    // published jar. Each mod has its own switch (bare flag or `=true`):
+    //   -PwithSodiumDev   Sodium
+    //   -PwithIrisDev     Iris (implies Sodium)
+    //   -PwithDistantDev  Distant Horizons (implies Sodium)
     //
     // OFF by default: Iris' refmap is keyed by Mojang names while this project
     // maps with yarn, so Loom's dev remapper NPEs on Iris' descriptor-less
-    // @ModifyArg annotations (see TODO.md). Enable with `-PwithIrisDev` only
-    // when actively debugging the shader integration; otherwise validate
-    // shaders in a real modpack via scripts/runModpack.sh.
+    // @ModifyArg annotations (see TODO.md). Enable Iris only when actively
+    // debugging the shader integration; otherwise validate shaders in a real
+    // modpack via scripts/runModpack.sh.
     //
     // Loom has to remap these jars (including Iris' mixin refmap), so they
     // cannot simply be dropped into run/mods. A local copy in dev-mods/ avoids
     // the slow Modrinth download.
-    // `-PwithIrisDev`（无值=空串）或 `-PwithIrisDev=true` 均可开启。
-    def irisDevFlag = providers.gradleProperty("withIrisDev").orNull
-    if (irisDevFlag == "true" || irisDevFlag == "") {
-        [
-            ["iris-fabric-1.8.8+mc1.21.1.jar",
-             "maven.modrinth:iris:${project.dev_iris_version}"],
+    def devFlag = { String name ->
+        def value = providers.gradleProperty(name).orNull
+        value == "true" || value == ""
+    }
+    def withIris = devFlag("withIrisDev")
+    def withDistant = devFlag("withDistantDev")
+    // Iris 和 DH 都依赖 Sodium，单独开启时自动带上。
+    def withSodium = devFlag("withSodiumDev") || withIris || withDistant
+
+    def devRuntimeMods = []
+    if (withSodium) {
+        devRuntimeMods += [
             ["sodium-fabric-0.6.9+mc1.21.1.jar",
              "maven.modrinth:sodium:${project.dev_sodium_version}"],
-            ["DistantHorizons-3.3.3-1.21.1-fabric-neoforge.jar",
-             "maven.modrinth:distanthorizons:${project.dev_dh_version}"],
+        ]
+    }
+    if (withIris) {
+        devRuntimeMods += [
+            ["iris-fabric-1.8.8+mc1.21.1.jar",
+             "maven.modrinth:iris:${project.dev_iris_version}"],
             // Iris 的 JiJ 库依赖：Loom 不展开 files() 依赖的内嵌 jar，需手动带上。
             // fabric-api-* 的内嵌模块由完整 fabric-api 覆盖，不用带。
             ["antlr4-runtime-4.13.1.jar", null],
             ["glsl-transformer-2.0.1.jar", null],
             ["jcpp-1.4.14.jar", null],
-        ].each { name, coordinate ->
-            def cached = new File(devModsCache, name)
-            if (cached.exists()) {
-                modRuntimeOnly files(cached)
-            } else if (coordinate != null) {
-                modRuntimeOnly coordinate
-            } else {
-                throw new GradleException(
-                    "dev-mods/${name} missing — extract it from the Iris jar's META-INF/jars")
-            }
+        ]
+    }
+    if (withDistant) {
+        devRuntimeMods += [
+            ["DistantHorizons-3.3.3-1.21.1-fabric-neoforge.jar",
+             "maven.modrinth:distanthorizons:${project.dev_dh_version}"],
+        ]
+    }
+    devRuntimeMods.each { name, coordinate ->
+        def cached = new File(devModsCache, name)
+        if (cached.exists()) {
+            modRuntimeOnly files(cached)
+        } else if (coordinate != null) {
+            modRuntimeOnly coordinate
+        } else {
+            throw new GradleException(
+                "dev-mods/${name} missing — extract it from the Iris jar's META-INF/jars")
         }
     }
 }
+
+// ---------------------------------------------------------------------------
+// Tests. `test` covers the main source set; `clientTest` is a hand-wired
+// source set so the client-only math (optics, metering, image writers) is
+// reachable from unit tests. Both run under `gradlew check` / `build`.
+// ---------------------------------------------------------------------------
+sourceSets {
+    clientTest {
+        java.srcDir "src/clientTest/java"
+        compileClasspath += sourceSets.main.output + sourceSets.client.output
+        runtimeClasspath += sourceSets.main.output + sourceSets.client.output
+        // 客户端源集的 MC/模组依赖
+        compileClasspath += sourceSets.client.compileClasspath
+        runtimeClasspath += sourceSets.client.runtimeClasspath
+    }
+}
+configurations {
+    clientTestImplementation.extendsFrom testImplementation
+    clientTestRuntimeOnly.extendsFrom testRuntimeOnly
+}
+
+dependencies {
+    testImplementation "org.junit.jupiter:junit-jupiter:5.10.2"
+    testRuntimeOnly "org.junit.platform:junit-platform-launcher"
+}
+
+tasks.named("test", Test).configure {
+    useJUnitPlatform()
+}
+
+tasks.register("clientTest", Test) {
+    description = "Runs unit tests for the client source set."
+    testClassesDirs = sourceSets.clientTest.output.classesDirs
+    classpath = sourceSets.clientTest.runtimeClasspath
+    useJUnitPlatform()
+}
+
+check.dependsOn tasks.named("clientTest")
 
 processResources {
     def version = project.version

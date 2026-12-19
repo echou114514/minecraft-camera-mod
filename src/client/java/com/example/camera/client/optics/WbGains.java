@@ -55,7 +55,9 @@ public final class WbGains {
         float[] scene = gainsFromCct(sceneCct);
         float[] out = new float[3];
         for (int i = 0; i < 3; i++) {
-            out[i] = clampRatio(sensor[i] / Math.max(scene[i], 1e-4f));
+            // 设定 S、真实光 C：相机以为光是 S 色并除以 gains(S)，画面实际呈现
+            // gains(C)/gains(S)。设定比场景偏暖(低K) -> 红<1 蓝>1 -> 画面偏冷。
+            out[i] = clampRatio(scene[i] / Math.max(sensor[i], 1e-4f));
         }
         return out;
     }

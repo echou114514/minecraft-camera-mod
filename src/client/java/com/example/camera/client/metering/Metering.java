@@ -145,7 +145,11 @@ public class Metering {
 
     /** 佳能机顶液晶的光圈表示：{@code F5.6}。 */
     public static String formatAperture(float a) {
-        return a == (int) a ? "F" + (int) a : "F" + String.format("%.1f", a);
+        if (a == (int) a) return "F" + (int) a;
+        String s = String.format("%.2f", a);
+        while (s.endsWith("0")) s = s.substring(0, s.length() - 1);
+        if (s.endsWith(".")) s = s.substring(0, s.length() - 1);
+        return "F" + s;
     }
 
     public static double cameraEV(float aperture, int shutterValue, int iso) {
