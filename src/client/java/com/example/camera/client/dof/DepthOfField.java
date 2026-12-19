@@ -48,6 +48,20 @@ public final class DepthOfField {
             int imageHeightPx,
             float sensorHeightMm
     ) {
+        return computeCocPixels(objectDistance, focusDistance, focalLengthMm, aperture,
+                imageHeightPx, sensorHeightMm, mmPerBlock());
+    }
+
+    /** 可注入世界比例的重载（单元测试用，不读配置）。 */
+    public static float computeCocPixels(
+            float objectDistance,
+            float focusDistance,
+            float focalLengthMm,
+            float aperture,
+            int imageHeightPx,
+            float sensorHeightMm,
+            float mmPerBlock
+    ) {
         if (objectDistance <= 0f || focalLengthMm <= 0f || aperture <= 0f
                 || imageHeightPx <= 0 || sensorHeightMm <= 0f) {
             return 0f;
@@ -55,7 +69,7 @@ public final class DepthOfField {
 
         float f = focalLengthMm;
         float n = aperture;
-        float s2 = objectDistance * mmPerBlock();
+        float s2 = objectDistance * mmPerBlock;
 
         float cocMm;
         boolean infiniteFocus = Float.isInfinite(focusDistance) || focusDistance > 10000f;
@@ -63,7 +77,7 @@ public final class DepthOfField {
             // 对焦在无穷远：coc = f² / (N · S2)
             cocMm = (f * f) / (n * s2);
         } else {
-            float s1 = focusDistance * mmPerBlock();
+            float s1 = focusDistance * mmPerBlock;
             float denom = s2 * n * (s1 - f);
             if (Math.abs(denom) < 1e-4f) {
                 return 0f;
@@ -77,7 +91,7 @@ public final class DepthOfField {
         cocMm = (float) Math.sqrt(cocMm * cocMm + airyMm * airyMm);
 
         float cocPixels = (cocMm / sensorHeightMm) * imageHeightPx;
-        float signed = (infiniteFocus || s2 >= focusDistance * mmPerBlock()) ? cocPixels : -cocPixels;
+        float signed = (infiniteFocus || s2 >= focusDistance * mmPerBlock) ? cocPixels : -cocPixels;
         return signed;
     }
 
